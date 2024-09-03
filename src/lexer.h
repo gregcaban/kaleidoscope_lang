@@ -1,0 +1,18 @@
+#pragma once
+#include <string>
+
+int lexer_next_token();
+double lexer_current_double();
+std::string lexer_current_identifier();
+
+
+enum Token {
+    tok_eof = -1,
+    // commands 
+    tok_def = -2,
+    tok_extern = -3,
+
+    //primary
+    tok_identifier = -4,
+    tok_number = -5,
+};

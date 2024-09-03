@@ -1,0 +1,1 @@
+add_executable(MainApp main.cpp lexer.cpp parser.cpp)

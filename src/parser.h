@@ -1,0 +1,3 @@
+void InitParser();
+
+void MainLoop();
