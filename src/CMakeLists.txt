@@ -1,1 +1,13 @@
 add_executable(MainApp main.cpp lexer.cpp parser.cpp)
+
+# Link against the necessary LLVM libraries
+llvm_map_components_to_libnames(LLVM_LIBS
+    Core
+    Support
+    ExecutionEngine
+    Interpreter
+    native
+)
+
+
+target_link_libraries(MainApp ${LLVM_LIBS})

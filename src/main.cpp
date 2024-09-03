@@ -5,7 +5,7 @@
 
 int main() {
     InitParser();
-
+    InitCodeGen();
     // int tok = lexer_next_token();
     // double d = lexer_current_double();
     // std::string id = lexer_current_identifier();
