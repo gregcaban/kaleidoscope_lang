@@ -460,12 +460,12 @@ Function *FunctionAST::codegen() {
     //First, check for an existing function from a previous 'extern' declaration 
     Function *TheFunction = TheModule->getFunction(Proto->getName()); 
     // check if the existing function signature matches
-    // bool SignatureMatches = true;
-    // if(TheFunction) {
-    //     SignatureMatches = Proto->matchingSignature(TheFunction);
-    // }
+    bool SignatureMatches = true;
+    if(TheFunction) {
+        SignatureMatches = Proto->matchingSignature(TheFunction);
+    }
 
-    if(!TheFunction /*|| !SignatureMatches */) // if not found or existing function has different signature, generate IR for it 
+    if(!TheFunction || !SignatureMatches ) // if not found or existing function has different signature, generate IR for it 
         TheFunction = Proto->codegen();
 
     if(!TheFunction)
