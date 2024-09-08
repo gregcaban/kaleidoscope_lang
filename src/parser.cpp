@@ -185,6 +185,26 @@ static std::unique_ptr<ExprAST> ParseIdentifierExpr() {
 
 }
 
+
+static std::unique_ptr<ExprAST> ParseIfExpr() {
+    getNextToken(); // consume "if"
+    auto Cond = ParseExpression();
+    if (!Cond)
+        return nullptr;
+    getNextToken(); // consume "then"
+
+
+    auto Then = ParseExpression();
+    if (!Then)
+        return nullptr;
+
+    getNextToken(); // consume "else"
+    auto Else = ParseExpression();
+    if ( !Else)
+        return nullptr;
+    return std::make_unique<IfExprAST>(std::move(Cond), std::move(Then), std::move(Else));
+}
+
 /// primary
 ///   ::= identifierexpr
 ///   ::= numberexpr
@@ -195,6 +215,8 @@ static std::unique_ptr<ExprAST> ParsePrimary() {
         default:
             // fprintf(stderr, "CurrentToken: %i, num: %f, identifier: %s \n", CurrentToken, lexer_current_double(), lexer_current_identifier().c_str());
             return    LogError("Unknown token when expecting a primary expression.");
+        case tok_if:
+            return ParseIfExpr();
         case tok_identifier:    
             return ParseIdentifierExpr();
         case tok_number:

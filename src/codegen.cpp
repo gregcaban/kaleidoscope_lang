@@ -70,6 +70,7 @@ Value *LogErrorV(const char *Str) {
   return nullptr;
 }
 
+// Map of known functions,  functionName->PrototypeAST 
 static std::map<std::string, std::unique_ptr<PrototypeAST>> FunctionProtos;
 
 Function *getFunction(std::string Name) {
@@ -81,7 +82,7 @@ Function *getFunction(std::string Name) {
   // prototype.
   auto FI = FunctionProtos.find(Name);
   if (FI != FunctionProtos.end())
-    return FI->second->codegen();
+    return FI->second->codegen(); // find returns tuple of (.first, .second) so this is result.value
 
   // If no existing prototype exists, return null.
   return nullptr;
@@ -173,6 +174,62 @@ Function *PrototypeAST::codegen() {
     return F;
 }
 
+
+Value *IfExprAST::codegen() {
+    Value *CondV = Cond->codegen();
+    if(!CondV)
+        return nullptr;
+
+    // Convert condition to a bool by comparing non-equal to 0.0 (Kaleidoscope boolean semantics)
+    // using fcmp float compare
+    CondV = Builder->CreateFCmpONE(CondV, ConstantFP::get(*TheContext, APFloat(0.0)), "ifcond");
+
+    // get Parent Function of current expr
+    Function *TheFunction = Builder->GetInsertBlock()->getParent();
+
+    //Create blocks for the `then` and `else` cases. Insert the `then` block at the end of the function 
+    BasicBlock *ThenBB = BasicBlock::Create(*TheContext, "then", /* Parent */ TheFunction); // If the Parent parameter is specified, the basic block is automatically inserted at either the end of the function (if InsertBefore is 0), or before the specified basic block.
+    BasicBlock *ElseBB = BasicBlock::Create(*TheContext, "else");
+    BasicBlock *MergeBB = BasicBlock::Create(*TheContext, "ifcont");
+
+    // create a BR (conditional branch instr)
+    Builder->CreateCondBr(CondV, ThenBB, ElseBB);
+
+    // Emit then expr value
+    Builder->SetInsertPoint(ThenBB);
+    Value *ThenV = Then->codegen();
+    if(!ThenV)
+        return nullptr;
+    //insert unconditional jump to MergeBB, ifcont block
+    Builder->CreateBr(MergeBB);
+
+    // Codegen of 'Then' can change the current block, update ThenBB for the PHI.
+    // “Then” expression may actually itself change the block that the Builder is emitting into if, for example, it contains a nested “if/then/else” expression. Because calling codegen() recursively could arbitrarily change the notion of the current block, we are required to get an up-to-date value for code that will set up the Phi node.
+    // TL, DR - Then->codegen(); could have changed the current BB, and `ThenBB` stored above might not be up to date
+    ThenBB = Builder->GetInsertBlock();
+
+    // emit `else` Block
+    TheFunction->insert(TheFunction->end(), ElseBB); // explictly add to the end of the function, which we couldn't do before `then` was emited. (We didn't know where end will be)
+    Builder->SetInsertPoint(ElseBB);
+
+    Value *ElseV = Else->codegen();
+    if(!ElseV)
+        return nullptr;
+    Builder->CreateBr(MergeBB);
+    // codegen of 'Else' can change the current block, update ElseBB for the PHI.
+    ElseBB = Builder->GetInsertBlock();
+
+    // finally emit the merge block, ifcont
+    TheFunction->insert(TheFunction->end(), MergeBB);
+    Builder->SetInsertPoint(MergeBB); // write new IR to MergeBB
+    // create the PHI node
+    PHINode *PN = Builder->CreatePHI(Type::getDoubleTy(*TheContext), 2, "iftmp");
+    PN->addIncoming(ThenV, ThenBB);
+    PN->addIncoming(ElseV, ElseBB); // add which value to use depending on which block the control comes from
+
+    // returning PHI value which will be the computed value of the IfExpr 
+    return PN; 
+}
 
 bool PrototypeAST::matchingSignature(Function *f) {
     if(!(f->arg_size() == Args.size()))
