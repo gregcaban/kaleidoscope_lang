@@ -284,9 +284,7 @@ static void InitializeModule() {
   PB.crossRegisterProxies(*TheLAM, *TheFAM, *TheCGAM, *TheMAM);
 }
 
-void InitCodeGen() {
-    InitializeModule();
-}
+
 
 
 //===----------------------------------------------------------------------===//
@@ -295,7 +293,18 @@ void InitCodeGen() {
 
 static ExitOnError ExitOnErr;
 
-static void HandleDefinition() {
+void InitCodegen() {
+    // should be called before InitJIT
+      InitializeNativeTarget();
+      InitializeNativeTargetAsmPrinter();
+      InitializeNativeTargetAsmParser();
+      
+      TheJIT = ExitOnErr(KaleidoscopeJIT::Create());
+      InitializeModule();
+}
+
+
+void HandleDefinition() {
   if (auto FnAST = ParseDefinition()) {
     if(auto *FnIR = FnAST->codegen()){
         fprintf(stderr, "Read function definition:");
@@ -311,7 +320,7 @@ static void HandleDefinition() {
   }
 }
 
-static void HandleExtern() {
+void HandleExtern() {
   if (auto ProtoAST = ParseExtern()) {
     if (auto *FnIR = ProtoAST->codegen()) {
       fprintf(stderr, "Read extern: ");
@@ -326,7 +335,7 @@ static void HandleExtern() {
 }
 
 
-static void HandleTopLevelExpression() {
+void HandleTopLevelExpression() {
  // Evaluate a top-level expression into an anonymous function.
   if (auto FnAST = ParseTopLevelExpr()) {
     if (FnAST->codegen()) {
@@ -355,13 +364,6 @@ static void HandleTopLevelExpression() {
         fprintf(stderr, "Evaluated to %f\n", FP());
         // clean up - delete the anonymous expression module from the JIT
         ExitOnErr(RT->remove());
-
-    //   fprintf(stderr, "Read top-level expression:");
-    //   FnIR->print(errs());
-    //   fprintf(stderr, "\n");
-
-    //   // Remove the anonymous expression.
-    //   FnIR->eraseFromParent();
     }
   } else {
     // Skip token for error recovery.
@@ -369,94 +371,8 @@ static void HandleTopLevelExpression() {
   }
 }
 
-/// top ::= definition | external | expression | ';'
-void MainLoop() {
-  InitializeNativeTarget();
-  InitializeNativeTargetAsmPrinter();
-  InitializeNativeTargetAsmParser();
 
-
-// Prime the first token.
-  fprintf(stderr, "ready> ");
-  getNextToken();
-
-   // Create an ExecutorProcessControl for the current host process
-    // auto EPC = llvm::orc::SelfExecutorProcessControl::Create();
-    // if (!EPC) {
-    //     llvm::errs() << "Failed to create ExecutorProcessControl: " 
-    //                  << toString(EPC.takeError()) << "\n";
-    //     return;
-    // }
-
-//    // Create an ExecutionSession
-//     auto ES = std::make_unique<llvm::orc::ExecutionSession>(std::move(*EPC));
-
-
-//     // Create Target Machine Builder
-//     auto JTMB = llvm::orc::JITTargetMachineBuilder::detectHost();
-//     // and DataLayout
-//     auto DL = JTMB->getDefaultDataLayoutForTarget();
-
-    // TheJIT = std::make_unique<KaleidoscopeJIT>(std::move(ES) ,  *JTMB, *DL);
-    TheJIT = ExitOnErr(KaleidoscopeJIT::Create());
-    InitCodeGen();
-
-  while (true) {
-    
-    switch (peekCurrentToken()) {
-        case tok_eof:
-        return;
-        case ';': // ignore top-level semicolons.
-        getNextToken();
-        break;
-        case tok_def:
-        HandleDefinition();
-        break;
-        case tok_extern:
-        HandleExtern();
-        break;
-        default:
-        HandleTopLevelExpression();
-        break;
-    }
-    fprintf(stderr, "ready> ");
-    getNextToken();
-  }
+void PrintModuleErrors() {
     // Print out all of the generated code.
-  TheModule->print(errs(), nullptr);
-}
-
-
-//===----------------------------------------------------------------------===//
-// "Library" functions that can be "extern'd" from user code.
-//===----------------------------------------------------------------------===//
-
-
-//Note, that for Windows we need to actually export the functions because the dynamic symbol loader will use GetProcAddress to find the symbols.
-#ifdef _WIN32
-#define DLLEXPORT __declspec(dllexport)
-#else
-#define DLLEXPORT
-#endif
-
-
-// : The KaleidoscopeJIT has a straightforward symbol resolution rule that it uses to find symbols 
-// that aren’t available in any given module: First it searches all the modules that have already 
-// been added to the JIT, from the most recent to the oldest, to find the newest definition. 
-// If no definition is found inside the JIT, it falls back to calling “dlsym("sin")” on 
-// the Kaleidoscope process itself.
-//  Since “sin” is defined within the JIT’s address space, it simply patches up calls in the module to call the libm version of sin directly. 
-// But in some cases this even goes further: as sin and cos are names of standard math functions, the constant folder will directly evaluate 
-// the function calls to the correct result when called with constants like in the “sin(1.0)” above.
-
-/// putchard - putchar that takes a double and returns 0.
-extern "C" DLLEXPORT double putchard(double X) {
-  fputc((char)X, stderr);
-  return 0;
-}
-
-/// printd - printf that takes a double prints it as "%f\n", returning 0.
-extern "C" DLLEXPORT double printd(double X) {
-  fprintf(stderr, "%f\n", X);
-  return 0;
+    TheModule->print(errs(), nullptr);
 }

@@ -55,6 +55,8 @@ static int GetTokPrecedence() {
 
     // int TokPrec = BinopPrecedence[CurrentToken];
     // return TokPrec;
+    if(BinopPrecedence.empty())
+        LogError("Empty Operator Precendence Map, perhaps you need to run InitParser()?");
 
     int TokPrec = BinopPrecedence[CurrentToken];
     if (TokPrec <= 0)

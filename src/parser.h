@@ -1,8 +1,6 @@
 #include "ast.h"
 
 void InitParser();
-void InitCodeGen();
-void MainLoop();
 
 int getNextToken();
 int peekCurrentToken();

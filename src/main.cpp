@@ -4,13 +4,44 @@
 #include "parser.h"
 #include "codegen.h"
 
+
+/// top ::= definition | external | expression | ';'
+void MainLoop() {
+
+// Prime the first token.
+  fprintf(stderr, "ready> ");
+  getNextToken();
+
+  while (true) {
+    
+    switch (peekCurrentToken()) {
+        case tok_eof:
+            return;
+        case ';': // ignore top-level semicolons.
+            getNextToken();
+            break;
+        case tok_def:
+            HandleDefinition();
+            break;
+        case tok_extern:
+            HandleExtern();
+            break;
+        default:
+            HandleTopLevelExpression();
+        break;
+    }
+
+    fprintf(stderr, "ready> ");
+    getNextToken();
+  }
+  PrintModuleErrors();
+
+}
+
+
 int main() {
     InitParser();
-
-    // int tok = lexer_next_token();
-    // double d = lexer_current_double();
-    // std::string id = lexer_current_identifier();
-    // printf("tok: %i, num: %f, identifier: %s", tok, d, id.c_str());
+    InitCodegen();
     MainLoop();
     return 0;
 }

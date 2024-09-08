@@ -1,4 +1,4 @@
-add_executable(MainApp main.cpp lexer.cpp parser.cpp codegen.cpp)
+add_executable(MainApp main.cpp lexer.cpp parser.cpp codegen.cpp rtlib.cpp)
 
 # Link against the necessary LLVM libraries
 llvm_map_components_to_libnames(LLVM_LIBS
