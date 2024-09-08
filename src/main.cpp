@@ -2,6 +2,7 @@
 #include <cstdio>
 #include "lexer.h"
 #include "parser.h"
+#include "codegen.h"
 
 int main() {
     InitParser();
