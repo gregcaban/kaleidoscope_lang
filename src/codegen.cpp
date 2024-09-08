@@ -231,6 +231,88 @@ Value *IfExprAST::codegen() {
     return PN; 
 }
 
+
+Value *ForExprAST::codegen() {
+    // emit the start code first, without `variable` in scope.
+    Value *StartVal = Start->codegen();
+    if (!StartVal)
+        return nullptr;
+
+    Function *TheFunction = Builder->GetInsertBlock()->getParent(); // parent function 
+    // we capture `PreheaderBB` because we need to create the Phi node in the loop Block
+    // and it it needs input edges from preheaderBB and LoopBB
+    BasicBlock *PreheaderBB = Builder->GetInsertBlock(); // 
+    // create loop body BB at the end of the function
+    BasicBlock *LoopBB = BasicBlock::Create(*TheContext, "loop", TheFunction);
+
+    //Insert an explicit fall through from current block to LoopBB from PreheaderBB
+    Builder->CreateBr(LoopBB);
+    
+    //Start inserting IR into LoopBB
+    Builder->SetInsertPoint(LoopBB);
+
+    //Start the PHI node with an entry for Start. 
+    PHINode *Variable = Builder->CreatePHI(Type::getDoubleTy(*TheContext), 2, VarName);
+    // add the fallthrough edge from PreheaderBB and it's value
+    // we can't create the second Incoming edge, because it doesn't exist yet
+    Variable->addIncoming(StartVal, PreheaderBB);
+
+    // Within the loop, the variable is defined equal to the PHI node.  If it
+    // shadows an existing variable, we have to restore it, so save it now.
+    Value *OldVal = NamedValues[VarName];
+    NamedValues[VarName] = Variable;
+
+    //Emit the body of the loop. This, like any other expr, can change the current BB!
+    // Note that we ignore the value computed by the body, but don't allow an error.
+    if(!Body->codegen())
+        return nullptr;
+
+    // Emit the step value
+    Value *StepVal = nullptr;
+    if (Step) { // yeah, I know I defaulted it to 1.0 on parser already 
+        StepVal = Step->codegen();
+        if (!StepVal)
+            return nullptr;
+    } else {
+        // if not specified, use 1.0
+        StepVal = ConstantFP::get(*TheContext, APFloat(1.0));
+    }
+    // add calculate next value of the loop variable, (i++)
+    Value *NextVar = Builder->CreateFAdd(Variable, StepVal, "nextvar");
+    // Compute the end condition 
+    Value *EndCond = End->codegen();
+    if (!EndCond)
+        return nullptr;
+    // convert condition to bool by comparing non-equal to 0.0
+    EndCond = Builder->CreateFCmpONE(EndCond, 
+        ConstantFP::get(*TheContext, APFloat(0.0)), "loopcond");
+    
+    // grab current Block and store a reference to it (it might have change during any of the  codegens) 
+    // we need it for the PHI node, to setup loop backedge as the other incoming
+    BasicBlock *LoopEndBB = Builder->GetInsertBlock();
+    // create the "after loop" block and insert it
+    BasicBlock *AfterBB = BasicBlock::Create(*TheContext, "afterloop", TheFunction);
+
+    //Insert conditiona branch instruction at the end of LoopEndBB
+    Builder->CreateCondBr(EndCond, LoopBB, AfterBB);
+    //Any code after this needs to go into AfterBB
+    Builder->SetInsertPoint(AfterBB);
+
+    // finally add the second incoming to PHI for the loop backedge
+    Variable->addIncoming(NextVar, LoopEndBB);
+
+    // restore the shadowed variable if needed
+    if (OldVal)
+        NamedValues[VarName] = OldVal;
+    else 
+        NamedValues.erase(VarName); // or remove the loop variable
+
+    // for expr always return 0.0
+    return Constant::getNullValue(Type::getDoubleTy(*TheContext));
+}
+
+
+
 bool PrototypeAST::matchingSignature(Function *f) {
     if(!(f->arg_size() == Args.size()))
             return false;

@@ -205,6 +205,54 @@ static std::unique_ptr<ExprAST> ParseIfExpr() {
     return std::make_unique<IfExprAST>(std::move(Cond), std::move(Then), std::move(Else));
 }
 
+/// forexpr ::= 'for' identifier '=' expr ',' expr (',' expr)? 'in' expression
+std::unique_ptr<ExprAST> ParseForExpr() {
+    getNextToken(); // consume "for"
+    if(CurrentToken != tok_identifier)
+        return LogError("expected identifier after `for`");
+
+    std::string IdName = lexer_current_identifier();
+    getNextToken(); // consume identifier token
+
+           
+    if(CurrentToken != '=')
+        return LogError("expected `=` after identifier in for");
+    getNextToken(); //consume '='
+
+    auto Start = ParseExpression();
+    if (!Start)
+        return nullptr;
+
+    if (CurrentToken != ',')
+        return LogError("expected `,` after Start expression");
+    getNextToken(); // consume `,`
+
+    auto End = ParseExpression();
+    if (!End)
+        return nullptr;
+
+    std::unique_ptr<ExprAST> Step = std::make_unique<NumberExprAST>(1.0);
+    if(CurrentToken == ',') {
+        // non-default step
+        getNextToken(); // eat `,`
+        Step = ParseExpression();
+        if (!Step)
+            return nullptr;
+    }
+
+    if (CurrentToken != tok_in)
+        return LogError("expected `in` before for loop body");
+
+    getNextToken(); //consume `in`
+    auto Body = ParseExpression();
+    if (!Body)
+        return nullptr;
+    
+    return std::make_unique<ForExprAST>(IdName, std::move(Start), std::move(End), std::move(Step), std::move(Body));
+
+
+}
+
 /// primary
 ///   ::= identifierexpr
 ///   ::= numberexpr
@@ -217,6 +265,8 @@ static std::unique_ptr<ExprAST> ParsePrimary() {
             return    LogError("Unknown token when expecting a primary expression.");
         case tok_if:
             return ParseIfExpr();
+        case tok_for:
+            return ParseForExpr();
         case tok_identifier:    
             return ParseIdentifierExpr();
         case tok_number:
