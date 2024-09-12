@@ -1,13 +1,14 @@
 #include "lexer.h"
 #include <string>
+#include <iostream>
 
 
 static std::string IdentifierStr; // filled if current tok is tok_identifier
 static double NumVal; //filled if current tok is tok_number 
+std::istream* InputStream = &std::cin;
 
 
-
-int getnum(int &LastChar)
+int getnum(std::istream &in, int &LastChar)
 {
     std::string NumStr;
     bool SeenDecimalPoint = false;
@@ -15,17 +16,17 @@ int getnum(int &LastChar)
     {
         NumStr += LastChar;
         SeenDecimalPoint = LastChar == '.';
-        LastChar = getchar();
+        LastChar = in.get();
     } while (isdigit(LastChar) || (LastChar == '.' && !SeenDecimalPoint)); // eat up all digits, including a signle decimal point  
 
     NumVal = strtod(NumStr.c_str(), 0);
     return tok_number;
 }
 
-int getidentifier(int &LastChar)
+int getidentifier(std::istream &in, int &LastChar)
 {
     IdentifierStr = LastChar;
-    while (isalnum((LastChar = getchar()))) // we keep reading from stdin with getchar and assigning to LastChar until isalnum returns false (LastChar is not alphanumeric). Assignment returns the value which can be passed to isalnum
+    while (isalnum((LastChar = in.get()))) // we keep reading from stdin with getchar and assigning to LastChar until isalnum returns false (LastChar is not alphanumeric). Assignment returns the value which can be passed to isalnum
         IdentifierStr += LastChar;
     if (IdentifierStr == "def")
         return tok_def;
@@ -44,27 +45,30 @@ int getidentifier(int &LastChar)
     return tok_identifier;
 }
 
-static int gettok() {
-    static int LastChar = ' ';
-    while (isspace(LastChar))
-        LastChar = getchar(); //eat all spaces
+static int LastChar = ' ';
+static int gettok(std::istream &in) {
 
+    while (isspace(LastChar))
+        LastChar = in.get(); //eat all spaces
+
+
+    fprintf(stdout, "gettok LastChar: %i : %c\n", LastChar, static_cast<char>(LastChar));
     if(isalpha(LastChar)) {
-        return getidentifier(LastChar);
+        return getidentifier(in, LastChar);
     }
 
     if(isdigit(LastChar) || LastChar == '.') { // Number: [0-9.]+
-        return getnum(LastChar);
+        return getnum(in, LastChar);
     }
 
     if (LastChar == '#') {
         // comment until end of line
         do 
-            LastChar = getchar();
+            LastChar = in.get();
         while (LastChar != EOF && LastChar != '\n' && LastChar != '\r'); // eat up all chars until end of line
         
         if(LastChar != EOF) // if the file is not finished, read next token
-            return gettok();
+            return in.get();
     }
 
     if (LastChar == EOF) 
@@ -72,7 +76,7 @@ static int gettok() {
 
     // Otherwise, just return the character as its ascii value. This will be an operator character like ‘+’ 
     int ThisChar = LastChar;
-    LastChar = getchar();
+    LastChar = in.get();
     return ThisChar;
     
 }
@@ -86,5 +90,11 @@ double lexer_current_double() {
 }
 
 int lexer_next_token() {
-    return gettok();
+    return gettok(*InputStream);
+}
+
+void InitLexer(std::istream* in) {
+    //  if (in)
+        InputStream = in;
+        LastChar = ' ';
 }

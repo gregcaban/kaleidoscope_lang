@@ -13,7 +13,6 @@
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/IRBuilder.h"
-#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/Type.h"
@@ -443,12 +442,12 @@ void InitCodegen() {
 }
 
 
-void HandleDefinition() {
+void HandleDefinition(llvm::raw_ostream &out) {
   if (auto FnAST = ParseDefinition()) {
     if(auto *FnIR = FnAST->codegen()){
-        fprintf(stderr, "Read function definition:");
-        FnIR->print(errs());
-        fprintf(stderr, "\n");
+        out << "Read function definition:";
+        FnIR->print(out);
+        out << "\n";
         ExitOnErr(TheJIT->addModule(
             ThreadSafeModule(std::move(TheModule), std::move(TheContext))));
         InitializeModule();
@@ -459,12 +458,15 @@ void HandleDefinition() {
   }
 }
 
-void HandleExtern() {
+void HandleExtern(llvm::raw_ostream &out) {
   if (auto ProtoAST = ParseExtern()) {
     if (auto *FnIR = ProtoAST->codegen()) {
-      fprintf(stderr, "Read extern: ");
+    //   fprintf(stderr, "Read extern: ");
       FnIR->print(errs());
-      fprintf(stderr, "\n");
+    //   fprintf(stderr, "\n");
+    out <<  "Read extern: ";
+    FnIR->print(out);
+    out <<  "\n";
       FunctionProtos[ProtoAST->getName()] = std::move(ProtoAST);
     }
   } else {
@@ -474,7 +476,7 @@ void HandleExtern() {
 }
 
 
-void HandleTopLevelExpression() {
+void HandleTopLevelExpression(llvm::raw_ostream &out) {
  // Evaluate a top-level expression into an anonymous function.
   if (auto FnAST = ParseTopLevelExpr()) {
     if (FnAST->codegen()) {
@@ -500,7 +502,9 @@ void HandleTopLevelExpression() {
         // Get the symbol's address and cast it to the right type (takes no
         // arguments, returns a double) so we can call it as a native function.   
         double (*FP)() = ExprSymbol.getAddress().toPtr<double(*)()>(); // `double(*)()` is this a function pointer to a zero param function returning double?
-        fprintf(stderr, "Evaluated to %f\n", FP());
+        // fprintf(stdout, "Evaluated to %f\n", FP());
+        // fprintf(stderr, "Evaluated to %f\n", FP());
+        out << "Evaluated to " << FP() << "\n";
         // clean up - delete the anonymous expression module from the JIT
         ExitOnErr(RT->remove());
     }
@@ -511,7 +515,7 @@ void HandleTopLevelExpression() {
 }
 
 
-void PrintModuleErrors() {
+void PrintModuleErrors(llvm::raw_ostream &out) {
     // Print out all of the generated code.
-    TheModule->print(errs(), nullptr);
+    TheModule->print(out, nullptr);
 }

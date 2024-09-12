@@ -3,8 +3,10 @@
 #include "lexer.h"
 #include "parser.h"
 #include "codegen.h"
+#include <iostream>
+#include "llvm/Support/raw_ostream.h"
 
-
+using namespace llvm;
 /// top ::= definition | external | expression | ';'
 void MainLoop() {
 
@@ -12,6 +14,7 @@ void MainLoop() {
   fprintf(stderr, "ready> ");
   getNextToken();
 
+  llvm::raw_ostream &out = llvm::errs();
   while (true) {
     
     switch (peekCurrentToken()) {
@@ -21,25 +24,26 @@ void MainLoop() {
             getNextToken();
             break;
         case tok_def:
-            HandleDefinition();
+            HandleDefinition(out);
             break;
         case tok_extern:
-            HandleExtern();
+            HandleExtern(out);
             break;
         default:
-            HandleTopLevelExpression();
+            HandleTopLevelExpression(out);
         break;
     }
 
     fprintf(stderr, "ready> ");
     getNextToken();
   }
-  PrintModuleErrors();
+  PrintModuleErrors(out);
 
 }
 
 
 int main() {
+    InitLexer(&std::cin);
     InitParser();
     InitCodegen();
     MainLoop();

@@ -1,10 +1,11 @@
 #pragma once
 #include <string>
+#include <iostream>
 
 int lexer_next_token();
 double lexer_current_double();
 std::string lexer_current_identifier();
-
+void InitLexer(std::istream* in);
 
 enum Token {
     tok_eof = -1,

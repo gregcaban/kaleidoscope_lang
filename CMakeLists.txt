@@ -3,8 +3,6 @@ project(KaleidoscopeLang)
 
 set(CMAKE_CXX_STANDARD 17)
 
-
-
 # Load LLVMConfig.cmake. If this fails, consider setting `LLVM_DIR` to point
 # to your LLVM installation's `lib/cmake/llvm` directory.
 find_package(LLVM REQUIRED CONFIG)
@@ -19,6 +17,11 @@ add_definitions(${LLVM_DEFINITIONS})
 include_directories(${LLVM_INCLUDE_DIRS})
 link_directories(${LLVM_LIBRARY_DIRS})
 
-add_subdirectory(src)
 
+# Enable testing
+enable_testing()
+
+
+add_subdirectory(src)
+add_subdirectory(tests)
 
