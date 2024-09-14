@@ -65,23 +65,27 @@ void run_test_case(std::string input_string, std::string expected_output) {
 TEST(main, basic_expr) {
 
     run_test_case("41+1;","Evaluated to 4.200000e+01\n" );
-    run_test_case("2+1;","Evaluated to 3.000000e+00\n" );
+    run_test_case("11*2;","Evaluated to 2.200000e+01\n" );
+    run_test_case("101-1;","Evaluated to 1.000000e+02\n" );
+    run_test_case("2<1;","Evaluated to 0.000000e+00\n" );
+    run_test_case("0<10;","Evaluated to 1.000000e+00\n" );
 
-    // TODO - not ideal that all tests share the same static Env, so redifinign a function will throw error  
+    // TODO - not ideal that all tests share the same static Env, so redifinign a function will throw error
     // run_test_case("def f(x) x + 1;", "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
     run_test_case("def f(x) x + 1;", "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
     run_test_case("extern sin(x);", "Read extern: declare double @sin(double)\n\n" );
 
 }
 
-// TEST(main, functionstest) {
-//     run_test_case("def f(x) x + 1;", "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
+TEST(main, functionstest) {
+    run_test_case("def inc(x) x + 1;", "Read function definition:define double @inc(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
+    run_test_case("def dec(x) x -1;dec(43);", "Evaluated to 4.200000e+01\n");
 
-// }
+}
 
 
 // TEST(main, externs) {
-  
+
 //     run_test_case("extern sin(x);", "Read extern: declare double @sin(double)\n\n" );
 
 // }
