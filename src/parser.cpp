@@ -65,6 +65,10 @@ static int GetTokPrecedence() {
 
 }
 
+void InstallBinOp(char op, int precedence) {
+    BinopPrecedence[op] = precedence;
+}
+
 void InitParser() {
     // Install standard binary operators
     // 1 is lowest precedence
@@ -86,7 +90,25 @@ static std::unique_ptr<ExprAST> ParseNumberExpr() {
     return std::move(Result);
 }
 
+
 static std::unique_ptr<ExprAST> ParsePrimary();
+
+/// unary
+///  ::= primary
+///  ::= `!` unary
+static std::unique_ptr<ExprAST> ParseUnary() {
+    // If the current token is not an operator, it must be a primary expr.
+    if(!isascii(CurrentToken) || CurrentToken == '(' || CurrentToken == ',')
+        return ParsePrimary();
+
+    // if this is a unary operator, parse it
+    int Op = CurrentToken;
+    getNextToken();
+    if (auto Operand = ParseUnary()) // I guess they could be nested
+        return std::make_unique<UnaryExprAST>(Op, std::move(Operand));
+
+    return nullptr;
+}
 
 /// binoprhs
 ///   ::= ('+' primary)*
@@ -106,7 +128,7 @@ static std::unique_ptr<ExprAST> ParseBinOpRHS(int MinimalAllowedExprPrec, std::u
         int BinOp = CurrentToken;
         getNextToken();
 
-        auto RHS = ParsePrimary();
+        auto RHS = ParseUnary();
         if(!RHS)
             return nullptr;
 
@@ -127,7 +149,7 @@ static std::unique_ptr<ExprAST> ParseBinOpRHS(int MinimalAllowedExprPrec, std::u
 ///   ::= primary binoprhs
 ///
 static std::unique_ptr<ExprAST> ParseExpression() {
-    auto LHS = ParsePrimary();
+    auto LHS = ParseUnary();
     if (!LHS)
         return nullptr;
     return ParseBinOpRHS(0, std::move(LHS));    
@@ -279,13 +301,51 @@ static std::unique_ptr<ExprAST> ParsePrimary() {
 
 /// prototype 
 ///  ::= id '(' id* ')'
+///  ::= binary LETTER number? (id, id)
 std::unique_ptr<PrototypeAST> ParsePrototype() {
-    if (CurrentToken != tok_identifier) 
-        return LogErrorP("Expected function name in function signature (prototype)");
+    std::string FnName;
+    unsigned Kind = 0; // 0=identifier, 1 = unary, 2 = binary.
+    unsigned BinaryPrecedence = 30;
 
-    // parse function name
-    std::string FnName = lexer_current_identifier();
-    getNextToken();
+    switch (CurrentToken)
+    {
+        default:
+            return LogErrorP("Expected function name in function signature (prototype)");
+            break;
+    
+        case tok_identifier:
+            FnName = lexer_current_identifier();
+            Kind = 0;
+            getNextToken();
+            break;
+        case tok_binary: 
+            getNextToken(); // consume 'binary'
+            if(!isascii(CurrentToken))
+                return LogErrorP("Expected binary operator");
+            FnName = "binary";
+            FnName += (char)CurrentToken;
+            Kind = 2;
+            getNextToken(); // consume operator char
+            // read the precedence if present 
+            if (CurrentToken == tok_number) {
+                if (lexer_current_double() < 1 || lexer_current_double() > 100)
+                    return LogErrorP("Invalid precedence: must by be 1..100");
+                BinaryPrecedence = lexer_current_double();
+                getNextToken(); // consume precedence number
+            }
+            break;
+        case tok_unary:
+            getNextToken(); // consume 'unary'
+            if(!isascii(CurrentToken))
+                return LogErrorP("Expected unary operator");
+            FnName = "unary";
+            FnName += (char)CurrentToken;
+            Kind = 1;
+            getNextToken(); // consume operator char
+            break;
+    }
+
+
 
     if(CurrentToken != '(') 
         return LogErrorP("Expected '(' in function signature (prototype)"); 
@@ -299,7 +359,7 @@ std::unique_ptr<PrototypeAST> ParsePrototype() {
     
     getNextToken(); // consume ')'
 
-    return std::make_unique<PrototypeAST>(FnName, std::move(Params));
+    return std::make_unique<PrototypeAST>(FnName, std::move(Params), Kind != 0, BinaryPrecedence);
 }
 
 /// parse function definition

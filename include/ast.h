@@ -37,6 +37,16 @@ class BinaryExprAST : public ExprAST {
         Value *codegen() override;
 };
 
+/// UnaryExprAST - Expression class for a unary operator
+class UnaryExprAST : public ExprAST {
+    char Op; 
+    std::unique_ptr<ExprAST> Operand;
+
+    public:
+        UnaryExprAST(char Op, std::unique_ptr<ExprAST> operand): Op(Op), Operand(std::move(operand)) {}
+        Value *codegen() override;
+};
+
 /// CallExprAST - Expression class for function calls.
 class CallExprAST : public ExprAST {
     std::string Callee;
@@ -51,16 +61,34 @@ class CallExprAST : public ExprAST {
 /// which captures its name, and its argument names (thus implicitly the number
 /// of arguments the function takes).
 // this is to handle externs
+// also handles user defined operators
 class PrototypeAST {
     std::string Name;
     std::vector<std::string> Args;
+    bool IsOperator;
+    unsigned Precedence; // precedence if a binary operator
 
     public:
-        PrototypeAST(const std::string &Name, std::vector<std::string> Args): Name(Name), Args(std::move(Args)) {}
+        PrototypeAST(const std::string &Name, std::vector<std::string> Args,
+        bool IsOperator = false, unsigned Prec = 0): Name(Name), Args(std::move(Args)), 
+            IsOperator(IsOperator), Precedence(Prec) {}
         Function *codegen();
         bool matchingSignature(Function *f);
-        std::string getName() { return Name; }
+        std::string &getName() { return Name; }
         size_t argSize() { return Args.size(); }
+
+        bool isUnaryOp() const { return IsOperator && Args.size() == 1; }        
+        bool isBinaryOp() const { return IsOperator && Args.size() == 2; }        
+
+        char getOperatorName() const {
+            assert(isUnaryOp() || isBinaryOp());
+            return Name[Name.size() - 1];
+        }
+
+        unsigned getBinaryPrecedence() const {
+            assert(isBinaryOp()); 
+            return Precedence; 
+        }
 };
 
 

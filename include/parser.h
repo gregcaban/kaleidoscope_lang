@@ -1,6 +1,7 @@
 #include "ast.h"
 
 void InitParser();
+void InstallBinOp(char op, int precedence);
 
 int getNextToken();
 int peekCurrentToken();

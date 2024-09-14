@@ -42,6 +42,11 @@ int getidentifier(std::istream &in, int &LastChar)
         return tok_for;
     if (IdentifierStr == "in")
         return tok_in;
+    if (IdentifierStr == "binary")
+        return tok_binary;
+    if (IdentifierStr == "unary")
+        return tok_unary;
+
     return tok_identifier;
 }
 
@@ -52,7 +57,7 @@ static int gettok(std::istream &in) {
         LastChar = in.get(); //eat all spaces
 
 
-    fprintf(stdout, "gettok LastChar: %i : %c\n", LastChar, static_cast<char>(LastChar));
+    // fprintf(stdout, "gettok LastChar: %i : %c\n", LastChar, static_cast<char>(LastChar));
     if(isalpha(LastChar)) {
         return getidentifier(in, LastChar);
     }

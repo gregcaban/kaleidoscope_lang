@@ -123,6 +123,14 @@ TEST(main, scripts) {
     // ASSERT_EQ(eval_script("extern putchard(char); def printstar(n) for i = 1, i < n, 1.0 in    putchard(42); printstar(5);"), "*****");
 }
 
+TEST(main, user_defined_operators) {
+       ASSERT_EQ(eval_script("def binary> 10 (LHS RHS)  RHS < LHS; 54 > 1;"), "1.000000e+00");
+       ASSERT_EQ(eval_script("def binary| 5 (LHS RHS) if LHS then 1 else if RHS then 1 else 0; 0 | 1;"), "1.000000e+00");
+    
+    //Logical unary not.
+        ASSERT_EQ(eval_script("def unary!(v) if v then 0 else 1; !42;"),  "0.000000e+00");
+}
+
 
 int main(int argc, char **argv) {
     ::testing::InitGoogleTest(&argc, argv);

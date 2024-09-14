@@ -111,21 +111,35 @@ Value *BinaryExprAST::codegen() {
 
     switch (Op)
     {
-    case '+':
-        return Builder->CreateFAdd(L, R, "addtmp");
-    case '-':
-        return Builder->CreateFSub(L, R, "subtmp");
-    case '*':
-        return Builder->CreateFMul(L, R, "multmp");
-    case '<':
-        L = Builder->CreateFCmpULT(L, R, "cmptmp"); //  fcmp instruction always returns an ‘i1’ value (a one bit integer). 
-        // Convert bool 0/1 to double 0.0 or 1.0 using [uitofp](https://llvm.org/docs/LangRef.html#uitofp-to-instruction)
-        return Builder->CreateUIToFP(L, Type::getDoubleTy(*TheContext), "booltmp");
+        case '+':
+            return Builder->CreateFAdd(L, R, "addtmp");
+        case '-':
+            return Builder->CreateFSub(L, R, "subtmp");
+        case '*':
+            return Builder->CreateFMul(L, R, "multmp");
+        case '<':
+            L = Builder->CreateFCmpULT(L, R, "cmptmp"); //  fcmp instruction always returns an ‘i1’ value (a one bit integer). 
+            // Convert bool 0/1 to double 0.0 or 1.0 using [uitofp](https://llvm.org/docs/LangRef.html#uitofp-to-instruction)
+            return Builder->CreateUIToFP(L, Type::getDoubleTy(*TheContext), "booltmp");
 
-    default:
-        fprintf(stderr, "BinOp: %c\n", Op);
-        return LogErrorV("invalid binary operator");
+        default:
+            break;
     }
+    // if it wasn't one of built in binary operators, it must be user defined one. 
+    // So we should emit call to existing bin op function called "binary_"
+    Function *F = getFunction(std::string("binary") + Op);
+    assert(F && "binary operator not found");
+
+    Value *Ops[2] = { L, R };
+    return Builder->CreateCall(F, Ops, std::string("binop") + Op);
+}
+
+Value *UnaryExprAST::codegen() {
+    Value *OperandV = Operand->codegen();
+    Function *F = getFunction(std::string("unary")+ Op);
+    assert(F && "unary operator not found");
+
+    return Builder->CreateCall(F, OperandV, std::string("unary") + Op);
 }
 
 
@@ -352,6 +366,9 @@ Function *FunctionAST::codegen() {
     // Function body needs to be empty
     if(!TheFunction->empty())  
         return (Function*)LogErrorV("Function cannot be redefined.");
+
+    if(P.isBinaryOp()) 
+        InstallBinOp(P.getOperatorName(), P.getBinaryPrecedence());
 
     BasicBlock *BB = BasicBlock::Create(*TheContext, "entry", TheFunction); // create entry BasicBlock in TheFunction parent 
     Builder->SetInsertPoint(BB); // set the insert point, i.e. where the Instructions created from now on should be appended to 
