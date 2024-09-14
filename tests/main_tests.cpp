@@ -44,7 +44,28 @@ void EvalOneTopLevelExpr(llvm::raw_ostream &out) {
 }
 
 
-void run_test_case(std::string input_string, std::string expected_output) {
+
+std::string last_result(const std::string &input) {
+        // Trim the trailing newline character, if it exists
+    std::string trimmed_input = input;
+    if (!trimmed_input.empty() && trimmed_input.back() == '\n') {
+        trimmed_input.pop_back();  // Remove the last character if it's '\n'
+    }
+
+    // Find the last occurrence of '\n'
+    std::size_t pos = trimmed_input.find_last_of('\n');
+
+    // If a newline is found, return everything after it
+    if (pos != std::string::npos) {
+        return input.substr(pos + 1);  // Return everything after the last '\n'
+    }
+
+    // If no newline is found, return the entire input string (single-line input)
+    return input;
+}
+
+
+std::string eval_expr(std::string input_string) {
         // fprintf(stdout, "STARTING\n");
     std::istringstream input(input_string);
     std::string output_string;
@@ -58,37 +79,49 @@ void run_test_case(std::string input_string, std::string expected_output) {
   // Explicitly flush the output stream
     output.flush();
 
-    ASSERT_EQ(output_string, expected_output);
+    return output_string; 
 }
 
 
-TEST(main, basic_expr) {
+std::string eval_script(std::string script) {
+    return last_result(eval_expr(script));
+}
 
-    run_test_case("41+1;","Evaluated to 4.200000e+01\n" );
-    run_test_case("11*2;","Evaluated to 2.200000e+01\n" );
-    run_test_case("101-1;","Evaluated to 1.000000e+02\n" );
-    run_test_case("2<1;","Evaluated to 0.000000e+00\n" );
-    run_test_case("0<10;","Evaluated to 1.000000e+00\n" );
+TEST(main, simple_expr) {
 
+    ASSERT_EQ(eval_expr("41+1;"),"4.200000e+01" );
+    ASSERT_EQ(eval_expr("11*2;"),"2.200000e+01" );
+    ASSERT_EQ(eval_expr("101-1;"),"1.000000e+02" );
+    ASSERT_EQ(eval_expr("2<1;"),"0.000000e+00" );
+    ASSERT_EQ(eval_expr("0<10;"),"1.000000e+00" );
+
+}
+
+TEST(main, function_defs) {
+    ASSERT_EQ(eval_expr("def inc(x) x + 1;"), "Read function definition:define double @inc(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
     // TODO - not ideal that all tests share the same static Env, so redifinign a function will throw error
     // run_test_case("def f(x) x + 1;", "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
-    run_test_case("def f(x) x + 1;", "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
-    run_test_case("extern sin(x);", "Read extern: declare double @sin(double)\n\n" );
+    ASSERT_EQ(eval_expr("def f(x) x + 1;"), "Read function definition:define double @f(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
+    ASSERT_EQ(eval_expr("extern sin(x);"), "Read extern: declare double @sin(double)\n\n" );
 
-}
-
-TEST(main, functionstest) {
-    run_test_case("def inc(x) x + 1;", "Read function definition:define double @inc(double %x) {\nentry:\n  %addtmp = fadd double %x, 1.000000e+00\n  ret double %addtmp\n}\n\n" );
-    run_test_case("def dec(x) x -1;dec(43);", "Evaluated to 4.200000e+01\n");
-
+    // rtlib.cpp is not being linked properly, so they're not available in tests 
+    // ASSERT_EQ(eval_script("extern putchard(char); putchard(42);"), "*");
 }
 
 
-// TEST(main, externs) {
+TEST(main, scripts) {
+    ASSERT_EQ(eval_script("def dec(x) x -1;dec(43);"), "4.200000e+01");
+    ASSERT_EQ(eval_script("extern sin(x);extern cos(x);def foo(x) sin(x)*sin(x) + cos(x)*cos(x);foo(4.0);"), "1.000000e+00");
+    ASSERT_EQ(eval_script("def fact(x)  if x < 2 then 1 else x * fact(x-1);fact(6.0);"), "7.200000e+02");
+    ASSERT_EQ(eval_script("def fib(x)  if x < 3 then 1 else fib(x-1)+fib(x-2);fib(6.0);"), "8.000000e+00");
+    // silly test to chekc if we can parse and run a for loop, but since we can't return from it, or mutate or print anything, 
+    // then we can't really assert on result
+    ASSERT_EQ(eval_script("def dummyloop(n) for i = 1, i < n, 1.0 in    2+2; dummyloop(5);"), "0.000000e+00");
 
-//     run_test_case("extern sin(x);", "Read extern: declare double @sin(double)\n\n" );
 
-// }
+    // rtlib.cpp is not being linked properly, so they're not available in tests 
+    // ASSERT_EQ(eval_script("extern putchard(char); def printstar(n) for i = 1, i < n, 1.0 in    putchard(42); printstar(5);"), "*****");
+}
 
 
 int main(int argc, char **argv) {

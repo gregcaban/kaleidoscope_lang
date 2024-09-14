@@ -504,7 +504,7 @@ void HandleTopLevelExpression(llvm::raw_ostream &out) {
         double (*FP)() = ExprSymbol.getAddress().toPtr<double(*)()>(); // `double(*)()` is this a function pointer to a zero param function returning double?
         // fprintf(stdout, "Evaluated to %f\n", FP());
         // fprintf(stderr, "Evaluated to %f\n", FP());
-        out << "Evaluated to " << FP() << "\n";
+        out << FP();
         // clean up - delete the anonymous expression module from the JIT
         ExitOnErr(RT->remove());
     }

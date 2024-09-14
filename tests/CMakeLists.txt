@@ -31,7 +31,6 @@ llvm_map_components_to_libnames(LLVM_LIBS
 
 
 # Link MainApp source to the tests
-target_link_libraries(main_tests MainLib  ${LLVM_LIBS}  gtest gtest_main)
-
+target_link_libraries(main_tests MainLib klRTLib ${LLVM_LIBS}  gtest gtest_main)
 # Add the tests
 add_test(NAME main_tests COMMAND main_tests)

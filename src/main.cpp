@@ -30,7 +30,9 @@ void MainLoop() {
             HandleExtern(out);
             break;
         default:
+            out << "Evaluated to ";
             HandleTopLevelExpression(out);
+            out << "\n";
         break;
     }
 
