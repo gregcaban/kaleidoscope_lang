@@ -22,6 +22,7 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
+#include "llvm/Transforms/Utils/Mem2Reg.h"
 #include "llvm/Transforms/Scalar.h"
 #include "llvm/Transforms/Scalar/GVN.h"
 #include "llvm/Transforms/Scalar/Reassociate.h"
@@ -53,7 +54,7 @@ static std::unique_ptr<Module> TheModule;
 // Right now - 
 // the only things that can be referenced are function parameters. As such, function 
 // parameters will be in this map when generating code for their function body.
-static std::map<std::string, Value *> NamedValues;
+static std::map<std::string, AllocaInst *> NamedValues;
 
 // Optimisation Managers
 static std::unique_ptr<FunctionPassManager> TheFPM;
@@ -87,6 +88,15 @@ Function *getFunction(std::string Name) {
   return nullptr;
 }
 
+/// CreateEntryBlockAlloca - Create an alloca instruction in the entry block of 
+/// the function. This is used for mutable variables etc. 
+static AllocaInst *CreateEntryBlockAlloca(Function *TheFunction, const std::string &VarName) {
+    // create an IRBuilder instance pointing at the first instruction (.begin()) of TheFunction's entry block
+    IRBuilder<> TmpB(&TheFunction->getEntryBlock(), 
+        TheFunction->getEntryBlock().begin());
+        // then creates a stack variable (alloca) with given name (VarName). All vars here are double, so no need to pass type
+    return TmpB.CreateAlloca(Type::getDoubleTy(*TheContext), nullptr, VarName);
+}
 
 // ExprAST classes codegen overrides
 Value *NumberExprAST::codegen() {
@@ -97,10 +107,11 @@ Value *NumberExprAST::codegen() {
 
 Value *VariableExprAST::codegen() {
     // lookup this variable in the function's symbol table (env)
-    Value *V = NamedValues[Name];
+
+    AllocaInst *V = NamedValues[Name];
     if(!V)
         return LogErrorV("Unknown variable name");
-    return V;
+    return Builder->CreateLoad(V->getAllocatedType(), V, Name.c_str()); // load double, double* @Name
 }
 
 Value *BinaryExprAST::codegen() {
@@ -246,15 +257,18 @@ Value *IfExprAST::codegen() {
 
 
 Value *ForExprAST::codegen() {
+    Function *TheFunction = Builder->GetInsertBlock()->getParent();
+
+    // Create an alloca for the variable in the entry block.
+    AllocaInst *Alloca = CreateEntryBlockAlloca(TheFunction, VarName);
+
     // emit the start code first, without `variable` in scope.
     Value *StartVal = Start->codegen();
     if (!StartVal)
         return nullptr;
 
-    Function *TheFunction = Builder->GetInsertBlock()->getParent(); // parent function 
-    // we capture `PreheaderBB` because we need to create the Phi node in the loop Block
-    // and it it needs input edges from preheaderBB and LoopBB
-    BasicBlock *PreheaderBB = Builder->GetInsertBlock(); // 
+    // Store the value into the alloca
+    Builder->CreateStore(StartVal, Alloca); //   store i32 %X.1, i32* %X
     // create loop body BB at the end of the function
     BasicBlock *LoopBB = BasicBlock::Create(*TheContext, "loop", TheFunction);
 
@@ -264,16 +278,10 @@ Value *ForExprAST::codegen() {
     //Start inserting IR into LoopBB
     Builder->SetInsertPoint(LoopBB);
 
-    //Start the PHI node with an entry for Start. 
-    PHINode *Variable = Builder->CreatePHI(Type::getDoubleTy(*TheContext), 2, VarName);
-    // add the fallthrough edge from PreheaderBB and it's value
-    // we can't create the second Incoming edge, because it doesn't exist yet
-    Variable->addIncoming(StartVal, PreheaderBB);
-
     // Within the loop, the variable is defined equal to the PHI node.  If it
     // shadows an existing variable, we have to restore it, so save it now.
-    Value *OldVal = NamedValues[VarName];
-    NamedValues[VarName] = Variable;
+    AllocaInst *OldVal = NamedValues[VarName];
+    NamedValues[VarName] = Alloca;
 
     //Emit the body of the loop. This, like any other expr, can change the current BB!
     // Note that we ignore the value computed by the body, but don't allow an error.
@@ -290,19 +298,21 @@ Value *ForExprAST::codegen() {
         // if not specified, use 1.0
         StepVal = ConstantFP::get(*TheContext, APFloat(1.0));
     }
-    // add calculate next value of the loop variable, (i++)
-    Value *NextVar = Builder->CreateFAdd(Variable, StepVal, "nextvar");
-    // Compute the end condition 
+    // Compute the end condition
     Value *EndCond = End->codegen();
     if (!EndCond)
         return nullptr;
+
+    // Reload, increment, and restore the alloca.  This handles the case where
+    // the body of the loop mutates the variable.
+    Value *CurVar = Builder->CreateLoad(Alloca->getAllocatedType(), Alloca, VarName.c_str());
+    Value *NextVar = Builder->CreateFAdd(CurVar, StepVal, "nextvar");
+    Builder->CreateStore(NextVar, Alloca);
+
     // convert condition to bool by comparing non-equal to 0.0
-    EndCond = Builder->CreateFCmpONE(EndCond, 
+    EndCond = Builder->CreateFCmpONE(EndCond,
         ConstantFP::get(*TheContext, APFloat(0.0)), "loopcond");
-    
-    // grab current Block and store a reference to it (it might have change during any of the  codegens) 
-    // we need it for the PHI node, to setup loop backedge as the other incoming
-    BasicBlock *LoopEndBB = Builder->GetInsertBlock();
+
     // create the "after loop" block and insert it
     BasicBlock *AfterBB = BasicBlock::Create(*TheContext, "afterloop", TheFunction);
 
@@ -311,13 +321,10 @@ Value *ForExprAST::codegen() {
     //Any code after this needs to go into AfterBB
     Builder->SetInsertPoint(AfterBB);
 
-    // finally add the second incoming to PHI for the loop backedge
-    Variable->addIncoming(NextVar, LoopEndBB);
-
     // restore the shadowed variable if needed
     if (OldVal)
         NamedValues[VarName] = OldVal;
-    else 
+    else
         NamedValues.erase(VarName); // or remove the loop variable
 
     // for expr always return 0.0
@@ -357,36 +364,42 @@ Function *FunctionAST::codegen() {
     //     SignatureMatches = P.matchingSignature(TheFunction);
     // }
 
-    // if(!TheFunction || !SignatureMatches ) // if not found or existing function has different signature, generate IR for it 
+    // if(!TheFunction || !SignatureMatches ) // if not found or existing function has different signature, generate IR for it
     //     TheFunction = Proto->codegen();
 
     if(!TheFunction)
         return nullptr;
 
     // Function body needs to be empty
-    if(!TheFunction->empty())  
+    if(!TheFunction->empty())
         return (Function*)LogErrorV("Function cannot be redefined.");
 
-    if(P.isBinaryOp()) 
+    if(P.isBinaryOp())
         InstallBinOp(P.getOperatorName(), P.getBinaryPrecedence());
 
-    BasicBlock *BB = BasicBlock::Create(*TheContext, "entry", TheFunction); // create entry BasicBlock in TheFunction parent 
-    Builder->SetInsertPoint(BB); // set the insert point, i.e. where the Instructions created from now on should be appended to 
+    BasicBlock *BB = BasicBlock::Create(*TheContext, "entry", TheFunction); // create entry BasicBlock in TheFunction parent
+    Builder->SetInsertPoint(BB); // set the insert point, i.e. where the Instructions created from now on should be appended to
 
     // Record the function arguments in the NamedValues map
     NamedValues.clear(); // we clear the global NamedValues .. because we use a shared global variable for each function?!? :raised_eyebrow
-    for(auto &Arg: TheFunction->args())
-        NamedValues[std::string(Arg.getName())] = &Arg;
+    for(auto &Arg: TheFunction->args()) {
+        // create an alloca for this variable
+        AllocaInst *Alloca = CreateEntryBlockAlloca(TheFunction, Arg.getName().str());
 
-    // our functions only have single expr body, so we code gen Body  
+        //Store the initial value
+        Builder->CreateStore(&Arg, Alloca);
+        NamedValues[std::string(Arg.getName())] = Alloca; // update the function env
+    }
+
+    // our functions only have single expr body, so we code gen Body
     if (Value *RetVal = Body->codegen()) {
         // and set it as TheFunction return Value
-        Builder->CreateRet(RetVal); 
+        Builder->CreateRet(RetVal);
 
-        // Validate the generated code, checking for constistency 
-        // This function does a variety of consistency checks on the generated code, to determine if our compiler is doing everything right. 
+        // Validate the generated code, checking for constistency
+        // This function does a variety of consistency checks on the generated code, to determine if our compiler is doing everything right.
         // from #include "llvm/IR/Verifier.h"
-        verifyFunction(*TheFunction); 
+        verifyFunction(*TheFunction);
 
         // Optimize the function
         TheFPM->run(*TheFunction, *TheFAM);
@@ -423,7 +436,9 @@ static void InitializeModule() {
 
 
   // Add transfrom passes
-  // simple "peephole" optimizations and bit-twiddling 
+  // mem2reg pass to promote Allocas -> registers where possible
+  TheFPM->addPass(PromotePass());
+  // simple "peephole" optimizations and bit-twiddling
   TheFPM->addPass(InstCombinePass());
   // Reassociate expressions. (b+a) => (a+b)
   TheFPM->addPass(ReassociatePass());
