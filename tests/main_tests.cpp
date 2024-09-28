@@ -94,6 +94,7 @@ TEST(main, simple_expr) {
     ASSERT_EQ(eval_expr("101-1;"),"1.000000e+02" );
     ASSERT_EQ(eval_expr("2<1;"),"0.000000e+00" );
     ASSERT_EQ(eval_expr("0<10;"),"1.000000e+00" );
+    ASSERT_EQ(eval_expr("var a = 32 in a;"),"3.200000e+01" );
 
 }
 
@@ -113,13 +114,25 @@ TEST(main, scripts) {
     ASSERT_EQ(eval_script("def dec(x) x -1;dec(43);"), "4.200000e+01");
     ASSERT_EQ(eval_script("extern sin(x);extern cos(x);def foo(x) sin(x)*sin(x) + cos(x)*cos(x);foo(4.0);"), "1.000000e+00");
     ASSERT_EQ(eval_script("def fact(x)  if x < 2 then 1 else x * fact(x-1);fact(6.0);"), "7.200000e+02");
-    ASSERT_EQ(eval_script("def fib(x)  if x < 3 then 1 else fib(x-1)+fib(x-2);fib(6.0);"), "8.000000e+00");
+    ASSERT_EQ(eval_script("def fib(x)  if x < 3 then 1 else fib(x-1)+fib(x-2);fib(10);"),  "5.500000e+01");
     // silly test to chekc if we can parse and run a for loop, but since we can't return from it, or mutate or print anything, 
     // then we can't really assert on result
     ASSERT_EQ(eval_script("def dummyloop(n) for i = 1, i < n, 1.0 in    2+2; dummyloop(5);"), "0.000000e+00");
 
 
-    ASSERT_EQ(eval_script("def binary : 1 (x y) y; def runthis(x) x = 4 : x; runthis(555);"), "4.000000e+00");
+    // ASSERT_EQ(eval_script("def binary : 1 (x y) y; def runthis(x) x = 4 : x; runthis(555);"), "4.000000e+00");
+
+    // iterative fibonacci
+//     def fibi(x)
+//   var a = 1, b = 1, c in
+//   (for i = 3, i < x in
+//      c = a + b :
+//      a = b :
+//      b = c) :
+//   b;
+    ASSERT_EQ(eval_script(
+        "def binary : 1 (x y) y; def fibi(x)  var a = 1, b = 1, c in  (for i = 3, i < x in c = a + b : a = b : b = c) :  b; fibi(10);"), 
+        "5.500000e+01");
 
     // rtlib.cpp is not being linked properly, so they're not available in tests 
     // ASSERT_EQ(eval_script("extern putchard(char); def printstar(n) for i = 1, i < n, 1.0 in    putchard(42); printstar(5);"), "*****");
@@ -140,3 +153,6 @@ int main(int argc, char **argv) {
     InitCodegen();
     return RUN_ALL_TESTS();
 }
+
+
+// def printdensity(d) if d > 8 then  putchard(32)  else if d > 4 then  putchard(46)    else if d > 2 then    putchard(43)    else    putchard(42);

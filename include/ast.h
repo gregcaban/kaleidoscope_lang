@@ -104,7 +104,7 @@ class FunctionAST {
 };
 
 
-// IfExprAST - Expression class for if/then/else
+/// IfExprAST - Expression class for if/then/else
 class IfExprAST : public ExprAST {
     std::unique_ptr<ExprAST> Cond, Then, Else;
 
@@ -114,7 +114,7 @@ class IfExprAST : public ExprAST {
 };
 
 
-// ForExprAST - expression class for for/in
+/// ForExprAST - expression class for for/in
 class ForExprAST : public ExprAST {
     std::string VarName;
     std::unique_ptr<ExprAST> Start, End, Step, Body;
@@ -127,5 +127,16 @@ class ForExprAST : public ExprAST {
                 Start(std::move(Start)), 
                 End(std::move(End)),
                 Step(std::move(Step)), Body(std::move(Body)) {}
+        Value *codegen() override;
+};
+
+/// VarExprAST - Expression class for var/in 
+class VarExprAST : public ExprAST {
+    std::vector<std::pair<std::string, std::unique_ptr<ExprAST>>> VarNames; 
+    std::unique_ptr<ExprAST> Body; 
+
+    public:
+        VarExprAST(std::vector<std::pair<std::string, std::unique_ptr<ExprAST>>> VarNames,
+            std::unique_ptr<ExprAST> Body): VarNames(std::move(VarNames)), Body(std::move(Body)) {}
         Value *codegen() override;
 };

@@ -434,6 +434,56 @@ Function *FunctionAST::codegen() {
     return nullptr;
 }
 
+Value *VarExprAST::codegen() {
+    // this is to keep previous value of Var, if we happen to shadow something
+    std::vector<AllocaInst*> OldBindings; 
+
+    Function *TheFunction = Builder->GetInsertBlock()->getParent();
+
+    //register all variables and emit their initialization expr
+    for(unsigned i = 0; i < VarNames.size(); ++i) {
+        const std::string &VarName = VarNames[i].first;
+        ExprAST *Init = VarNames[i].second.get(); // gets the value behind the smart pointer
+
+        // Emit the initializer before adding the variable to scope, this prevents
+        // the initializer from referencing the variable itself, and permits stuff
+        // like this:
+        //  var a = 1 in
+        //    var a = a in ...   # refers to outer 'a'.
+        Value *InitVal;
+        if(Init) {
+            // if init expr not null, emit code for it
+            InitVal = Init->codegen();
+            if (!InitVal)
+                return nullptr;
+        } else {
+            //otherwise init with 0.0 (all vars here are float)
+            InitVal = ConstantFP::get(*TheContext, APFloat(0.0)); 
+        }
+
+        // create stack variable for VarName
+        AllocaInst *Alloca = CreateEntryBlockAlloca(TheFunction, VarName);
+        Builder->CreateStore(InitVal, Alloca);
+
+        // remember the old variable, so that it can be restored later
+        OldBindings.push_back(NamedValues[VarName]);
+
+        // store this binding in "env"
+        NamedValues[VarName] = Alloca;
+    }
+
+    // now ready to Codegen the body 
+    Value *BodyVal = Body->codegen();
+    if (!BodyVal)
+        return nullptr;
+    // restore the previous variable bindings:
+    for (unsigned i = 0; i < VarNames.size(); ++i)
+        NamedValues[VarNames[i].first] = OldBindings[i];
+
+    //  finally return the resulting block
+    return BodyVal;
+}
+
 
 static std::unique_ptr<KaleidoscopeJIT> TheJIT;
 

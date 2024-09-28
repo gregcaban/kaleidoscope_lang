@@ -276,28 +276,78 @@ std::unique_ptr<ExprAST> ParseForExpr() {
 
 }
 
+/// varexpr ::= 'var' identifier ('=' expression )?
+//                  (',' identifier ('=' expression )?)*  'in' expression
+static std::unique_ptr<ExprAST> ParseVarExpr() {
+    getNextToken(); // consume `var` 
+    // vector to collect (name, expr) pairs
+    std::vector<std::pair<std::string, std::unique_ptr<ExprAST>>> VarNames; 
+    // at least one variable name is needed
+    if (CurrentToken != tok_identifier)
+        return LogError("expected identifier after var");
+    while (true ) {
+        std::string Name = lexer_current_identifier();
+        getNextToken(); // consume identifier
+
+        // read the optional initializer 
+        std::unique_ptr<ExprAST> Init;
+        if (CurrentToken == '=') {
+            getNextToken(); // consume '='
+            Init = ParseExpression();
+            if (!Init) return nullptr;        
+        }
+        // add this var and initial value to VarNames
+        VarNames.push_back(std::make_pair(Name, std::move(Init)));
+
+        // next variable will be separated by `,`
+        // otherwise it was the last one, break out of the loop
+        if (CurrentToken != ',') break; 
+        getNextToken(); // consume ','
+
+        if (CurrentToken != tok_identifier)
+            return LogError("expected identifier after var");
+    }
+
+    // we expect `in` to separate variables from body
+    if (CurrentToken != tok_in)
+        return LogError("expected 'in' keyword after var list and body");
+
+    getNextToken(); // consume 'in'
+    auto BodyExpr = ParseExpression();
+    if (!BodyExpr)
+        return nullptr;
+
+
+    return std::make_unique<VarExprAST>(std::move(VarNames), std::move(BodyExpr));
+}
+
 /// primary
 ///   ::= identifierexpr
 ///   ::= numberexpr
 ///   ::= parenexpr
 static std::unique_ptr<ExprAST> ParsePrimary() {
+    
     switch (CurrentToken)
     {
         default:
             // fprintf(stderr, "CurrentToken: %i, num: %f, identifier: %s \n", CurrentToken, lexer_current_double(), lexer_current_identifier().c_str());
             return    LogError("Unknown token when expecting a primary expression.");
-        case tok_if:
-            return ParseIfExpr();
-        case tok_for:
-            return ParseForExpr();
         case tok_identifier:    
             return ParseIdentifierExpr();
         case tok_number:
             return ParseNumberExpr();
         case '(':
             return ParseParenExpr();
+        case tok_if:
+            return ParseIfExpr();
+        case tok_for:
+            return ParseForExpr();
+        case tok_var:
+            return ParseVarExpr();
+
     }
 }
+
 
 
 /// prototype 
