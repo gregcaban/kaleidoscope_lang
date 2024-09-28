@@ -25,6 +25,7 @@ class VariableExprAST: public ExprAST {
     public:
         VariableExprAST(const std::string &Name): Name(Name) {}
         Value *codegen() override;
+        const std::string &getName() const { return Name; }
 };
 
 /// BinaryExprAST - Expression class for a binary operator.

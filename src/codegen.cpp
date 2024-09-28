@@ -115,6 +115,28 @@ Value *VariableExprAST::codegen() {
 }
 
 Value *BinaryExprAST::codegen() {
+    // Special case '=' because we don't want to emit the LHS as an expression.
+    if ( Op == '=') {
+            // This assume we're building without RTTI (Runtime Type Information) 
+            //  because LLVM builds that way by
+            // default. If you build LLVM with RTTI this can be changed to a
+            // dynamic_cast for automatic error checking.
+            VariableExprAST *LHSE = static_cast<VariableExprAST*>(LHS.get());
+            if(!LHSE)
+                return LogErrorV("destination of '=' must be a variable");
+
+            Value *Val = RHS->codegen();
+            if (!Val)
+                return nullptr;
+            //Look up the name
+            Value *Variable = NamedValues[LHSE->getName()];
+            if (!Variable)
+                return LogErrorV("Unknown variable name");
+
+            Builder->CreateStore(Val, Variable);
+            return Val;
+    }
+
     Value *L = LHS->codegen();
     Value *R = RHS->codegen();
     if(!L || !R)

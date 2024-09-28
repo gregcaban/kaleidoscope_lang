@@ -72,6 +72,7 @@ void InstallBinOp(char op, int precedence) {
 void InitParser() {
     // Install standard binary operators
     // 1 is lowest precedence
+    BinopPrecedence['='] = 2; // assignment operator
     BinopPrecedence['<'] = 10;
     BinopPrecedence['+'] = 20;
     BinopPrecedence['-'] = 20;

@@ -119,6 +119,8 @@ TEST(main, scripts) {
     ASSERT_EQ(eval_script("def dummyloop(n) for i = 1, i < n, 1.0 in    2+2; dummyloop(5);"), "0.000000e+00");
 
 
+    ASSERT_EQ(eval_script("def binary : 1 (x y) y; def runthis(x) x = 4 : x; runthis(555);"), "4.000000e+00");
+
     // rtlib.cpp is not being linked properly, so they're not available in tests 
     // ASSERT_EQ(eval_script("extern putchard(char); def printstar(n) for i = 1, i < n, 1.0 in    putchard(42); printstar(5);"), "*****");
 }
