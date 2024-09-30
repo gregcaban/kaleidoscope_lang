@@ -13,7 +13,7 @@
 
 void EvalOneTopLevelExpr(llvm::raw_ostream &out) {
 
-
+    bool isREPL = true; // without REPL mode, we can't re-define functions which causes test failures
 // Prime the first token.
   getNextToken();
 
@@ -27,13 +27,13 @@ void EvalOneTopLevelExpr(llvm::raw_ostream &out) {
             getNextToken();
             break;
         case tok_def:
-            HandleDefinition(out, false);
+            HandleDefinition(out, isREPL);
             break;
         case tok_extern:
             HandleExtern(out);
             break;
         default:
-            HandleTopLevelExpression(out, false);
+            HandleTopLevelExpression(out, isREPL);
         break;
     }
 
