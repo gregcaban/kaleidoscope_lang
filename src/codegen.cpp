@@ -19,7 +19,10 @@
 #include "llvm/IR/Verifier.h"
 #include "llvm/Passes/PassBuilder.h"
 #include "llvm/Passes/StandardInstrumentations.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/FileSystem.h"
 #include "llvm/Support/TargetSelect.h"
+#include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/InstCombine/InstCombine.h"
 #include "llvm/Transforms/Utils/Mem2Reg.h"
@@ -29,10 +32,10 @@
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
 #include "../include/KaleidoscopeJIT.h"
 #include "llvm/ExecutionEngine/Orc/ExecutorProcessControl.h"
-
+#include "llvm/Target/TargetOptions.h"
+#include "llvm/TargetParser/Host.h"
 #include "lexer.h"
 #include "parser.h"
-
 
 using namespace llvm::orc;
 using namespace llvm;
@@ -545,16 +548,25 @@ void InitCodegen() {
       InitializeModule();
 }
 
+int EmitToFile(const char * outputFilename);
 
-void HandleDefinition(llvm::raw_ostream &out) {
+void HandleDefinition(llvm::raw_ostream &out, bool isREPL) {
   if (auto FnAST = ParseDefinition()) {
     if(auto *FnIR = FnAST->codegen()){
         out << "Read function definition:";
         FnIR->print(out);
         out << "\n";
-        ExitOnErr(TheJIT->addModule(
-            ThreadSafeModule(std::move(TheModule), std::move(TheContext))));
-        InitializeModule();
+        // out << " isREPL: " << isREPL << "\n";
+
+        // TheModule->print(llvm::outs(), nullptr);
+
+        if (isREPL)
+        {
+            ExitOnErr(TheJIT->addModule(
+                ThreadSafeModule(std::move(TheModule), std::move(TheContext))));
+            InitializeModule();
+        }
+
     }
   } else {
     // Skip token for error recovery.
@@ -579,38 +591,44 @@ void HandleExtern(llvm::raw_ostream &out) {
   }
 }
 
-
-void HandleTopLevelExpression(llvm::raw_ostream &out) {
+void HandleTopLevelExpression(llvm::raw_ostream &out, bool isREPL) {
  // Evaluate a top-level expression into an anonymous function.
   if (auto FnAST = ParseTopLevelExpr()) {
     if (FnAST->codegen()) {
-        // create ResourceTracker to track JIT'd memoery allocated to our 
-        // anonymous expression - that way we can free it when finished excuting 
-        auto RT = TheJIT->getMainJITDylib().createResourceTracker();
+        if (isREPL) {
+            // create ResourceTracker to track JIT'd memoery allocated to our 
+            // anonymous expression - that way we can free it when finished excuting 
+            auto RT = TheJIT->getMainJITDylib().createResourceTracker();
 
-        // add the module containing the top-level expression to the JIT. 
-        auto TSM = ThreadSafeModule(std::move(TheModule), std::move(TheContext));
-        //addModule, which triggers code generation for all the functions in the module, 
-        // and accepts a ResourceTracker which can be used to remove the module from the JIT later. 
-        // Once the module has been added to the JIT it can no longer be modified,
-        ExitOnErr(TheJIT->addModule(std::move(TSM), RT));
-        // we need to re-create TheModule
-        InitializeModule();
+            // add the module containing the top-level expression to the JIT. 
+            auto TSM = ThreadSafeModule(std::move(TheModule), std::move(TheContext));
+            //addModule, which triggers code generation for all the functions in the module, 
+            // and accepts a ResourceTracker which can be used to remove the module from the JIT later. 
+            // Once the module has been added to the JIT it can no longer be modified,
+            ExitOnErr(TheJIT->addModule(std::move(TSM), RT));
+            // we need to re-create TheModule
+            InitializeModule();
 
-        // find the just created __anon_expr symbol in JIT
-        auto ExprSymbol = ExitOnErr(TheJIT->lookup("__anon_expr"));
-        // TODO figure out how to make this assert work 
-        // assert(ExprSymbol && "JIT'ed Function not found");
+            // find the just created __anon_expr symbol in JIT
+            auto ExprSymbol = ExitOnErr(TheJIT->lookup("__anon_expr"));
+            // TODO figure out how to make this assert work 
+            // assert(ExprSymbol && "JIT'ed Function not found");
 
 
-        // Get the symbol's address and cast it to the right type (takes no
-        // arguments, returns a double) so we can call it as a native function.   
-        double (*FP)() = ExprSymbol.getAddress().toPtr<double(*)()>(); // `double(*)()` is this a function pointer to a zero param function returning double?
-        // fprintf(stdout, "Evaluated to %f\n", FP());
-        // fprintf(stderr, "Evaluated to %f\n", FP());
-        out << FP();
-        // clean up - delete the anonymous expression module from the JIT
-        ExitOnErr(RT->remove());
+            // Get the symbol's address and cast it to the right type (takes no
+            // arguments, returns a double) so we can call it as a native function.   
+            double (*FP)() = ExprSymbol.getAddress().toPtr<double(*)()>(); // `double(*)()` is this a function pointer to a zero param function returning double?
+            // fprintf(stdout, "Evaluated to %f\n", FP());
+            // fprintf(stderr, "Evaluated to %f\n", FP());
+            out << FP();
+            // clean up - delete the anonymous expression module from the JIT
+            ExitOnErr(RT->remove());
+        } else {
+            // fprintf(stderr, "Read function definition:");
+            // FnIR->print(errs());
+            // fprintf(stderr, "\n");
+        }
+
     }
   } else {
     // Skip token for error recovery.
@@ -622,4 +640,75 @@ void HandleTopLevelExpression(llvm::raw_ostream &out) {
 void PrintModuleErrors(llvm::raw_ostream &out) {
     // Print out all of the generated code.
     TheModule->print(out, nullptr);
+}
+
+/// This only works if the JIT code is removed, i.e. specifically the parts where we add whole 
+/// module (TheModule) to the JIT and re-InitializeModule var with an empty var
+/// this means that by the time we call EmitToFile, TheModule is empty
+// to make it work, you want to comment this line in HandleDefinition | HandleTopLevelExpression 
+//         ExitOnErr(TheJIT->addModule(
+//             ThreadSafeModule(std::move(TheModule), std::move(TheContext))));
+// un-comment (or call it at the end from Main)
+// EmitToFile("output.o");
+// comment  
+//         InitializeModule();
+/// really, we'd want a command line arg to decide if we start a JIT'ed REPL or AOT that takes a file in a write a file out
+int EmitToFile(const char * outputFilename) {
+     outs() << "About To Emit Code " << outputFilename << "\n";
+ 
+    auto TargetTriple = sys::getDefaultTargetTriple(); // getting current machine target architecture
+
+    // Initialize the target registry etc.
+    InitializeAllTargetInfos();
+    InitializeAllTargets();
+    InitializeAllTargetMCs();
+    InitializeAllAsmParsers();
+    InitializeAllAsmPrinters();
+    std::string Error;
+    auto Target = TargetRegistry::lookupTarget(TargetTriple, Error);
+
+    // Print an error and exit if we couldn't find the requested target.
+    // This generally occurs if we've forgotten to initialise the
+    // TargetRegistry or we have a bogus target triple.
+    if (!Target) {
+    errs() << Error;
+        return 1;
+    }
+
+    auto CPU = "generic";
+    auto Features = ""; // no additional CPU features targeted 
+
+
+    TargetOptions opt;
+    auto TargetMachine = Target->createTargetMachine(TargetTriple, CPU, Features, opt, Reloc::PIC_); // llvm::Reloc is  Relocation model types.
+
+    TheModule->setDataLayout(TargetMachine->createDataLayout());
+    TheModule->setTargetTriple(TargetTriple);
+
+    TheModule->print(llvm::outs(), nullptr);
+
+    std::error_code EC;
+    raw_fd_ostream dest(outputFilename, EC, sys::fs::OF_None);
+    if (EC) {
+        errs() << "Could not open file: " << EC.message();
+        return 1;
+    }
+
+    legacy::PassManager pass;
+    auto FileType = CodeGenFileType::ObjectFile;
+    if (TargetMachine->addPassesToEmitFile(pass, dest, nullptr, FileType)) {
+        errs() << "TargetMachine can't emit a file of thise type";
+        return 1;
+    }
+
+    pass.run(*TheModule);
+    dest.flush();
+
+
+
+
+    outs() << "Wrote " << outputFilename << "\n";
+
+    return 0;
+
 }

@@ -27,13 +27,13 @@ void EvalOneTopLevelExpr(llvm::raw_ostream &out) {
             getNextToken();
             break;
         case tok_def:
-            HandleDefinition(out);
+            HandleDefinition(out, false);
             break;
         case tok_extern:
             HandleExtern(out);
             break;
         default:
-            HandleTopLevelExpression(out);
+            HandleTopLevelExpression(out, false);
         break;
     }
 
