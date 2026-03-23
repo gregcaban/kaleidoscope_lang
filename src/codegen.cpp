@@ -30,7 +30,7 @@
 #include "llvm/Transforms/Scalar/GVN.h"
 #include "llvm/Transforms/Scalar/Reassociate.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
-#include "../include/KaleidoscopeJIT.h"
+#include "KaleidoscopeJIT.h"
 #include "llvm/ExecutionEngine/Orc/ExecutorProcessControl.h"
 #include "llvm/Target/TargetOptions.h"
 #include "llvm/TargetParser/Host.h"
@@ -658,12 +658,9 @@ int EmitToFile(const char * outputFilename) {
  
     auto TargetTriple = sys::getDefaultTargetTriple(); // getting current machine target architecture
 
-    // Initialize the target registry etc.
-    InitializeAllTargetInfos();
-    InitializeAllTargets();
-    InitializeAllTargetMCs();
-    InitializeAllAsmParsers();
-    InitializeAllAsmPrinters();
+    // Native target is already initialized in InitCodegen() via
+    // InitializeNativeTarget/AsmPrinter/AsmParser, so no need to
+    // InitializeAll* here (which would require linking every backend).
     std::string Error;
     auto Target = TargetRegistry::lookupTarget(TargetTriple, Error);
 
